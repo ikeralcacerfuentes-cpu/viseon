@@ -2,11 +2,11 @@
 
 // ─── CONFIG ─────────────────────────────────────────────────────────────────
 const CFG = {
-  umbral_diff_dist: 15,
-  umbral_acc_dist: 15,
-  umbral_diff_y: 15,
-  umbral_acc_y: 20,
-  consec_frames: 2,
+  umbral_diff_dist: 22,   // punto intermedio entre 15 (muy sensible) y 32 (muy alto)
+  umbral_acc_dist: 20,
+  umbral_diff_y: 22,
+  umbral_acc_y: 25,
+  consec_frames: 2,       // 2 frames consecutivos — balance precisión/velocidad
   sound: true,
   notif: false,
   skeleton: true,
@@ -43,6 +43,11 @@ let fpsCounter = 0;
 let fpsLast = Date.now();
 let currentFps = 0;
 
+// punchActive: true durante el frame actual en que se detecta golpe
+// punchDisplayFrames: contador para mantener el borde rojo visible unos frames más
+let punchDisplayFrames = 0;
+const PUNCH_LINGER_FRAMES = 18; // ~0.6s a 30fps de borde rojo visible
+
 const state = {
   prev_dist_right: null,
   prev_diff_dist_right: null,
@@ -69,11 +74,7 @@ const statusDot   = document.getElementById('statusDot');
 const statusLabel = document.getElementById('statusLabel');
 const logEntries  = document.getElementById('logEntries');
 const alertsList  = document.getElementById('alertsList');
-const alertModal  = document.getElementById('alertModal');
-const modalTitle  = document.getElementById('modalTitle');
-const modalMsg    = document.getElementById('modalMsg');
-const modalTime   = document.getElementById('modalTime');
-const modalAck    = document.getElementById('modalAck');
+// modal removed — now using toast
 const fpsDisplay  = document.getElementById('fpsDisplay');
 const hudTime     = document.getElementById('hudTime');
 const hudRes      = document.getElementById('hudRes');
@@ -101,7 +102,7 @@ async function init() {
   setupNav();
   setupSettings();
   setupSliders();
-  modalAck.addEventListener('click', dismissModal);
+  // no modal
   document.getElementById('clearAlerts').addEventListener('click', clearAlerts);
 
   try {
@@ -165,9 +166,17 @@ async function runLoop() {
         const punch = processPose(kps);
         drawPose(kps, punch);
         drawBoundingBox(kps, punch);
+        // Sincronizar borde CSS del contenedor con el linger del bounding box
+        const vc = document.getElementById('videoContainer');
+        if (punchDisplayFrames > 0) {
+          vc.classList.add('punch-active');
+        } else {
+          vc.classList.remove('punch-active');
+        }
       } else {
         hudPose.textContent = `POSE: --`;
         resetPrevState();
+        document.getElementById('videoContainer').classList.remove('punch-active');
       }
     } catch (e) {
       // skip frame
@@ -193,33 +202,41 @@ function dist(x1, y1, x2, y2) {
 function processPose(kps) {
   const cw = poseCanvas.width;
   const ch = poseCanvas.height;
-
-  // Scale from 0-1 space to canvas pixels
-  // MoveNet returns {x, y} in pixel coords relative to input image
-  // We need to map to canvas coords
   const scaleX = cw / videoEl.videoWidth;
   const scaleY = ch / videoEl.videoHeight;
 
-  const rightWrist   = kps[KP.R_WRIST];
-  const rightShoulder= kps[KP.R_SHOULDER];
+  // Intentar con muñeca derecha primero, luego izquierda como fallback
+  let wristKp    = kps[KP.R_WRIST];
+  let shoulderKp = kps[KP.R_SHOULDER];
+  let side = 'R';
 
-  if (!rightWrist || !rightShoulder) return null;
-  if (rightWrist.score < 0.25 || rightShoulder.score < 0.25) return null;
+  // Si la derecha tiene baja confianza, usar la izquierda
+  if ((!wristKp || wristKp.score < 0.3 || !shoulderKp || shoulderKp.score < 0.3)) {
+    wristKp    = kps[KP.L_WRIST];
+    shoulderKp = kps[KP.L_SHOULDER];
+    side = 'L';
+  }
 
-  const wx = rightWrist.x * scaleX;
-  const wy = rightWrist.y * scaleY;
-  const sx = rightShoulder.x * scaleX;
-  const sy = rightShoulder.y * scaleY;
+  if (!wristKp || !shoulderKp) return null;
+  if (wristKp.score < 0.3 || shoulderKp.score < 0.3) return null;
+
+  const wx = wristKp.x * scaleX;
+  const wy = wristKp.y * scaleY;
+  const sx = shoulderKp.x * scaleX;
+  const sy = shoulderKp.y * scaleY;
 
   const distRight = dist(wx, wy, sx, sy);
   let punchType = null;
 
   // ── Horizontal punch (wrist-shoulder distance acceleration) ──────────────
+  // Bug fix: guardar prev_diff ANTES de usarlo para calcular acc, y siempre actualizar
   if (state.prev_dist_right !== null) {
     const diffDist = distRight - state.prev_dist_right;
+
     if (state.prev_diff_dist_right !== null) {
       const accDist = diffDist - state.prev_diff_dist_right;
-      if (diffDist > CFG.umbral_diff_dist && accDist > CFG.umbral_acc_dist) {
+      // Usar valor absoluto para detectar tanto extensión como retracción rápida
+      if (Math.abs(diffDist) > CFG.umbral_diff_dist && Math.abs(accDist) > CFG.umbral_acc_dist) {
         state.counter_horizontal++;
       } else {
         state.counter_horizontal = 0;
@@ -229,6 +246,7 @@ function processPose(kps) {
         state.counter_horizontal = 0;
       }
     }
+    // Actualizar SIEMPRE, no solo dentro del bloque interior
     state.prev_diff_dist_right = diffDist;
   }
   state.prev_dist_right = distRight;
@@ -236,6 +254,7 @@ function processPose(kps) {
   // ── Vertical punch (wrist Y acceleration) ─────────────────────────────────
   if (state.prev_y_wrist_right !== null) {
     const diffY = wy - state.prev_y_wrist_right;
+
     if (state.prev_diff_y !== null) {
       const accY = diffY - state.prev_diff_y;
       if (Math.abs(diffY) > CFG.umbral_diff_y && Math.abs(accY) > CFG.umbral_acc_y) {
@@ -320,9 +339,18 @@ function drawBoundingBox(kps, punch) {
   const xMax = Math.max(...xs) + 10;
   const yMax = Math.max(...ys) + 10;
 
-  ctx.strokeStyle = punch ? '#c0392b' : '#27ae60';
-  ctx.lineWidth = 2;
-  ctx.globalAlpha = 0.9;
+  // Linger: si hay punch activo, reinicia contador; si no, decrementa
+  if (punch) {
+    punchDisplayFrames = PUNCH_LINGER_FRAMES;
+  } else if (punchDisplayFrames > 0) {
+    punchDisplayFrames--;
+  }
+
+  const isRed = punchDisplayFrames > 0;
+
+  ctx.strokeStyle = isRed ? '#c0392b' : '#27ae60';
+  ctx.lineWidth = isRed ? 2.5 : 1.5;
+  ctx.globalAlpha = isRed ? 1 : 0.75;
   ctx.strokeRect(xMin, yMin, xMax - xMin, yMax - yMin);
   ctx.globalAlpha = 1;
 }
@@ -330,11 +358,12 @@ function drawBoundingBox(kps, punch) {
 // ─── ALERT SYSTEM ─────────────────────────────────────────────────────────────
 let alertCooldown = false;
 let overlayTimeout = null;
+let borderTimeout = null;
 
 function triggerAlert(type) {
   if (alertCooldown) return;
   alertCooldown = true;
-  setTimeout(() => { alertCooldown = false; }, 1500);
+  setTimeout(() => { alertCooldown = false; }, 3000); // 3s cooldown — evita spam
 
   const ts = getTimeStr();
   const hour = new Date().getHours();
@@ -362,21 +391,23 @@ function triggerAlert(type) {
 
   // Sidebar dot
   statusDot.className = 'status-dot alert';
-  setTimeout(() => { statusDot.className = 'status-dot online'; }, 1500);
+  setTimeout(() => { statusDot.className = 'status-dot online'; }, 2500);
 
-  // Overlay
+  // El borde rojo del contenedor lo gestiona drawBoundingBox frame a frame
+
+  // Small overlay label (top-left, no backdrop)
   alertOverlayTxt.textContent = type;
   alertOverlay.classList.remove('hidden');
   clearTimeout(overlayTimeout);
-  overlayTimeout = setTimeout(() => alertOverlay.classList.add('hidden'), 1500);
+  overlayTimeout = setTimeout(() => alertOverlay.classList.add('hidden'), 2500);
 
   // Sound
   if (CFG.sound) playBeep();
 
-  // Modal
-  showModal(type, ts);
+  // Toast notification (small, bottom-right)
+  showToast(type, ts);
 
-  // Notification
+  // System notification
   if (CFG.notif && Notification.permission === 'granted') {
     new Notification('VISEON — ALERTA', { body: type, silent: true });
   }
@@ -385,15 +416,21 @@ function triggerAlert(type) {
   renderChart();
 }
 
-function showModal(type, ts) {
-  modalTitle.textContent = 'ALERTA DE SEGURIDAD';
-  modalMsg.textContent   = type;
-  modalTime.textContent  = ts;
-  alertModal.classList.remove('hidden');
-}
-
-function dismissModal() {
-  alertModal.classList.add('hidden');
+let toastTimeout = null;
+function showToast(type, ts) {
+  const toast = document.getElementById('alertToast');
+  const toastType = document.getElementById('toastType');
+  const toastTime = document.getElementById('toastTime');
+  toastType.textContent = type;
+  toastTime.textContent = ts;
+  toast.classList.remove('hidden', 'toast-out');
+  toast.classList.add('toast-in');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => {
+    toast.classList.remove('toast-in');
+    toast.classList.add('toast-out');
+    setTimeout(() => toast.classList.add('hidden'), 400);
+  }, 3500);
 }
 
 function addLogEntry(type, ts) {

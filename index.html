@@ -235,24 +235,24 @@
             <div class="settings-title">SENSIBILIDAD DE DETECCIÓN</div>
 
             <div class="slider-row">
-              <label>UMBRAL DISTANCIA <span class="slider-val" id="val_umbral_diff_dist">15</span></label>
-              <input type="range" id="umbral_diff_dist" min="5" max="50" value="15" />
+              <label>UMBRAL DISTANCIA <span class="slider-val" id="val_umbral_diff_dist">22</span></label>
+              <input type="range" id="umbral_diff_dist" min="10" max="80" value="22" />
             </div>
             <div class="slider-row">
-              <label>UMBRAL ACELERACIÓN DIST. <span class="slider-val" id="val_umbral_acc_dist">15</span></label>
-              <input type="range" id="umbral_acc_dist" min="5" max="50" value="15" />
+              <label>UMBRAL ACELERACIÓN DIST. <span class="slider-val" id="val_umbral_acc_dist">20</span></label>
+              <input type="range" id="umbral_acc_dist" min="10" max="80" value="20" />
             </div>
             <div class="slider-row">
-              <label>UMBRAL VERTICAL <span class="slider-val" id="val_umbral_diff_y">15</span></label>
-              <input type="range" id="umbral_diff_y" min="5" max="50" value="15" />
+              <label>UMBRAL VERTICAL <span class="slider-val" id="val_umbral_diff_y">22</span></label>
+              <input type="range" id="umbral_diff_y" min="10" max="80" value="22" />
             </div>
             <div class="slider-row">
-              <label>UMBRAL ACELERACIÓN VERT. <span class="slider-val" id="val_umbral_acc_y">20</span></label>
-              <input type="range" id="umbral_acc_y" min="5" max="60" value="20" />
+              <label>UMBRAL ACELERACIÓN VERT. <span class="slider-val" id="val_umbral_acc_y">25</span></label>
+              <input type="range" id="umbral_acc_y" min="10" max="80" value="25" />
             </div>
             <div class="slider-row">
               <label>FRAMES CONSECUTIVOS <span class="slider-val" id="val_consec">2</span></label>
-              <input type="range" id="consec_frames" min="1" max="5" value="2" />
+              <input type="range" id="consec_frames" min="2" max="6" value="2" />
             </div>
           </div>
 
@@ -286,14 +286,13 @@
     </main>
   </div>
 
-  <!-- ALERT MODAL -->
-  <div class="modal-backdrop hidden" id="alertModal">
-    <div class="modal">
-      <div class="modal-icon">⚠</div>
-      <div class="modal-title" id="modalTitle">ALERTA DE SEGURIDAD</div>
-      <div class="modal-msg" id="modalMsg">Movimiento agresivo detectado</div>
-      <div class="modal-time" id="modalTime">--:--:--</div>
-      <button class="modal-btn" id="modalAck">RECONOCER ALERTA</button>
+  <!-- TOAST NOTIFICATION (small, bottom-right) -->
+  <div class="toast hidden" id="alertToast">
+    <div class="toast-bar"></div>
+    <div class="toast-icon">!</div>
+    <div class="toast-content">
+      <div class="toast-type" id="toastType">—</div>
+      <div class="toast-time" id="toastTime">--:--:--</div>
     </div>
   </div>
 
